@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HARROW — Fund wallet</title>
+<script src="https://cdn.jsdelivr.net/npm/@solana/web3.js@1.95.3/lib/index.iife.min.js"></script>
+<style>
+:root{--bg:#0B0B0C;--bone:#F2EDE4;--ember:#FF5B14;--dim:#6C6C72}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--bone);font:14px/1.5 ui-monospace,Menlo,monospace;
+ min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+.card{width:100%;max-width:380px;border:1px solid #1E1E22;padding:26px}
+.mark{font:700 13px/1 ui-sans-serif;letter-spacing:.42em;text-transform:uppercase}
+.mark b{color:var(--ember)}
+.tag{font-size:10px;letter-spacing:.3em;color:var(--dim);text-transform:uppercase;margin:2px 0 24px}
+.row{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid #16161A;font-size:12px}
+.row span:last-child{color:var(--dim)}
+.amt{font-size:26px;letter-spacing:-.02em;margin:18px 0 4px}
+.presets{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:14px 0}
+.presets button,.custom{background:#121215;border:1px solid #22222A;color:var(--bone);
+ padding:9px 0;font:12px ui-monospace,monospace;cursor:pointer}
+.presets button:hover{border-color:var(--ember);color:var(--ember)}
+.custom{width:100%;padding:11px;margin-bottom:18px;text-align:center}
+.go{width:100%;padding:15px;background:var(--ember);color:#0B0B0C;border:0;
+ font:700 12px ui-monospace,monospace;letter-spacing:.22em;text-transform:uppercase;cursor:pointer}
+.go:disabled{background:#2A2A30;color:#6C6C72}
+.note{font-size:10px;color:var(--dim);margin-top:16px;line-height:1.7}
+.qr{display:block;margin:16px auto 0;width:170px;image-rendering:pixelated}
+.ok{color:#4ADE80}.err{color:#F87171}
+</style></head><body>
+<div class="card">
+  <div class="mark">HAR<b>R</b>OW</div>
+  <div class="tag">Fund launch wallet</div>
+  <div class="row"><span>Wallet</span><span id="addr">—</span></div>
+  <div class="row"><span>Network</span><span>Solana mainnet</span></div>
+  <div class="row"><span>Balance</span><span id="bal">not connected</span></div>
+  <div class="amt" id="amt">0.50 SOL</div>
+  <div class="presets" id="presets">
+    <button data-v="0.1">0.1</button><button data-v="0.5">0.5</button>
+    <button data-v="1">1</button><button data-v="5">5</button>
+  </div>
+  <button class="custom" id="max">Send max balance</button>
+  <button class="go" id="go">Connect &amp; sign</button>
+  <div class="note" id="note">Open this page inside Phantom's browser on mobile.
+  Return to Telegram once confirmed.</div>
+  <img class="qr" id="qr" alt="">
+</div>
+<script>
+const P=new URLSearchParams(location.search), TO=P.get('a');
+let provider,pub,conn,lamports=0,preset=0.5;
+const note=document.getElementById('note');
+document.getElementById('addr').textContent=TO?TO.slice(0,4)+'…'+TO.slice(-4):'missing';
+document.getElementById('qr').src='https://api.qrserver.com/v1/create-qr-code/?size=240x240&data='+encodeURIComponent('solana:'+TO);
+if(!TO) note.innerHTML='<span class="err">No address in URL.</span>';
+document.getElementById('presets').onclick=e=>{if(e.target.dataset.v){preset=+e.target.dataset.v;
+ lamports=0;document.getElementById('amt').textContent=preset.toFixed(2)+' SOL';}};
+document.getElementById('max').onclick=()=>{if(!pub)return;
+ const v=Math.max(0,(lamports/1e9)-0.00005);preset=0;lamports=Math.floor(v*1e9);
+ document.getElementById('amt').textContent=v.toFixed(4)+' SOL';};
+document.getElementById('go').onclick=async()=>{
+ const btn=document.getElementById('go');
+ try{
+  btn.disabled=true;btn.textContent='Connecting…';
+  provider=window.phantom?.solana||window.solana;
+  if(!provider)throw new Error('Phantom not found — open in Phantom browser.');
+  await provider.connect();pub=provider.publicKey;
+  conn=new solanaWeb3.Connection('https://api.mainnet-beta.solana.com','confirmed');
+  lamports=await conn.getBalance(pub);
+  document.getElementById('bal').textContent=(lamports/1e9).toFixed(4)+' SOL';
+  const amount=preset?preset*1e9:lamports-5000;
+  if(amount<=0)throw new Error('Wallet is empty.');
+  btn.textContent='Building transaction…';
+  const tx=new solanaWeb3.Transaction().add(solanaWeb3.SystemProgram.transfer({
+    fromPubkey:pub,toPubkey:new solanaWeb3.PublicKey(TO),lamports:Math.floor(amount)}));
+  tx.feePayer=pub;tx.recentBlockhash=(await conn.getLatestBlockhash()).blockhash;
+  btn.textContent='Approve in Phantom…';
+  const {signature}=await provider.signAndSendTransaction(tx);
+  btn.textContent='Confirming…';
+  const c=await conn.confirmTransaction(signature,'confirmed');
+  if(c.value.err)throw new Error('Transaction failed.');
+  btn.className='go ok';btn.textContent='SENT — return to Telegram';
+  note.innerHTML='Sig <span class="ok">'+signature.slice(0,20)+'…</span><br>Credits in ~15s.';
+  document.getElementById('qr').style.display='none';
+ }catch(e){btn.disabled=false;btn.className='go';btn.textContent='Retry';
+  note.innerHTML='<span class="err">'+e.message+'</span>';}
+};
+</script></body></html>
